@@ -46,19 +46,37 @@ def _count(conn, table):
     return n
 
 
-def test_full_load_is_repeatable(conn, raw_gamelogs, features):
+def test_full_load_is_repeatable(conn, raw_gamelogs, features, tmp_path):
+    from nba_pipeline import model_store
     from nba_pipeline.loaders import load_aggregates, load_game_logs, load_projections
     from nba_pipeline.model import train_models
     from nba_pipeline.projections import build_matchup_projections
 
-    for _ in range(2):  # second pass must update, not duplicate
+    trained = train_models(features, verbose=False)
+    versions = ["20260101-000000", "20260102-000000"]
+    for version in versions:  # second run must update current rows, add history
+        meta = model_store.save(trained, version, str(tmp_path))
         load_game_logs(conn, raw_gamelogs[raw_gamelogs["AVAILABLE_FLAG"] == 1])
         load_aggregates(conn)
-        proj = build_matchup_projections(features, train_models(features))
-        load_projections(conn, proj)
+        proj = build_matchup_projections(features, trained, model_version=version)
+        load_projections(conn, proj, model_meta=meta)
 
     n_players = raw_gamelogs["PLAYER_ID"].nunique()
     assert _count(conn, "players") == n_players
     assert _count(conn, "player_aggregates") == n_players
     assert _count(conn, "player_game_logs") == (raw_gamelogs["AVAILABLE_FLAG"] == 1).sum()
     assert _count(conn, "matchup_projections") == len(proj)
+    assert _count(conn, "model_runs") == 2
+    assert _count(conn, "projection_history") == 2 * len(proj)
+    cur = conn.cursor()
+    cur.execute("SELECT DISTINCT model_version FROM matchup_projections")
+    assert cur.fetchall() == [(versions[-1],)]
+    cur.close()
+
+
+def test_unversioned_csv_still_loads(conn):
+    from nba_pipeline.loaders import load_projections
+    csv = pd.DataFrame({"PLAYER_NAME": ["A"], "TEAM_ABBREVIATION": ["BOS"], "OPPONENT": ["PHI"],
+                        "PROJ_PTS": [20.0], "PROJ_REB": [5.0], "PROJ_AST": [4.0]})
+    assert load_projections(conn, csv) == 1
+    assert _count(conn, "projection_history") == 0

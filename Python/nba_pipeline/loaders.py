@@ -1,4 +1,5 @@
 """Load data into MySQL: players, game logs, aggregates and projections."""
+import json
 import logging
 
 import pandas as pd
@@ -131,6 +132,8 @@ def load_aggregates(conn):
 
 # ---------------------------------------------------------------- projections
 
+
+
 PROJECTION_RENAMES = {
     "player_n": "player_name",
     "team_ab": "team_abbreviation",
@@ -143,19 +146,39 @@ PROJECTION_COLUMNS = [
     "player_name", "team_abbreviation", "opponent",
     "pred_points", "pred_rebounds", "pred_assists", "pred_pra",
 ]
+OPTIONAL_COLUMNS = ["model_version", "player_id", "last_game_date"]
 
+_CURRENT_COLS = PROJECTION_COLUMNS + ["model_version"]
 UPSERT_PROJECTIONS_SQL = (
-    "INSERT INTO matchup_projections (" + ", ".join(PROJECTION_COLUMNS) + ") "
-    "VALUES (" + ", ".join(["%s"] * len(PROJECTION_COLUMNS)) + ") "
+    "INSERT INTO matchup_projections (" + ", ".join(_CURRENT_COLS) + ") "
+    "VALUES (" + ", ".join(["%s"] * len(_CURRENT_COLS)) + ") "
     "ON DUPLICATE KEY UPDATE "
     "pred_points = VALUES(pred_points), pred_rebounds = VALUES(pred_rebounds), "
-    "pred_assists = VALUES(pred_assists), pred_pra = VALUES(pred_pra)"
+    "pred_assists = VALUES(pred_assists), pred_pra = VALUES(pred_pra), "
+    "model_version = VALUES(model_version)"
+)
+
+_HISTORY_COLS = ["model_version", "player_id", "player_name", "team_abbreviation", "opponent",
+                 "last_game_date", "pred_points", "pred_rebounds", "pred_assists", "pred_pra"]
+INSERT_HISTORY_SQL = (
+    "INSERT INTO projection_history (" + ", ".join(_HISTORY_COLS) + ") "
+    "VALUES (" + ", ".join(["%s"] * len(_HISTORY_COLS)) + ") "
+    "ON DUPLICATE KEY UPDATE pred_points = VALUES(pred_points), "
+    "pred_rebounds = VALUES(pred_rebounds), pred_assists = VALUES(pred_assists), "
+    "pred_pra = VALUES(pred_pra)"
+)
+
+UPSERT_MODEL_RUN_SQL = (
+    "INSERT INTO model_runs (model_version, trained_at, train_rows, train_start, train_end, "
+    "features, evaluation) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+    "ON DUPLICATE KEY UPDATE evaluation = VALUES(evaluation)"
 )
 
 
 def prepare_projections(df):
     """Clean the model's projection CSV and add PRA. Same rules as the
-    original load_matchup_projections.py."""
+    original load_matchup_projections.py; keeps model_version, player_id and
+    last_game_date when the CSV has them."""
     df = df.copy()
     df.columns = df.columns.str.strip().str.lower()
     df = df.rename(columns=PROJECTION_RENAMES)
@@ -167,8 +190,30 @@ def prepare_projections(df):
     df["pred_pra"] = df["pred_points"] + df["pred_rebounds"] + df["pred_assists"]
     for c in ("pred_points", "pred_rebounds", "pred_assists", "pred_pra"):
         df[c] = df[c].round(2)
-    return df[PROJECTION_COLUMNS].reset_index(drop=True)
+    for c in OPTIONAL_COLUMNS:
+        if c not in df.columns:
+            df[c] = None
+    return df[PROJECTION_COLUMNS + OPTIONAL_COLUMNS].reset_index(drop=True)
 
 
-def load_projections(conn, df):
-    return executemany_in_batches(conn, UPSERT_PROJECTIONS_SQL, to_db_rows(prepare_projections(df)))
+def load_model_run(conn, meta):
+    """Record a trained model (metadata dict from model_store.save)."""
+    row = (
+        meta["model_version"], meta["trained_at"].replace("T", " ")[:19], meta.get("train_rows"),
+        meta.get("train_start") or None, meta.get("train_end") or None,
+        json.dumps(meta.get("features")), json.dumps(meta.get("evaluation"), default=str),
+    )
+    return executemany_in_batches(conn, UPSERT_MODEL_RUN_SQL, [row])
+
+
+def load_projections(conn, df, model_meta=None):
+    """Write the latest projections to matchup_projections and, when the
+    model version is known, every row to projection_history too."""
+    prepared = prepare_projections(df)
+    if model_meta is not None:
+        load_model_run(conn, model_meta)
+        prepared["model_version"] = model_meta["model_version"]
+    n = executemany_in_batches(conn, UPSERT_PROJECTIONS_SQL, to_db_rows(prepared[_CURRENT_COLS]))
+    if prepared["model_version"].notna().all():
+        executemany_in_batches(conn, INSERT_HISTORY_SQL, to_db_rows(prepared[_HISTORY_COLS]))
+    return n

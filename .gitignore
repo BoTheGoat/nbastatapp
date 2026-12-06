@@ -11,3 +11,5 @@ Python/*.html
 java/build/
 java/dist/
 java/nbproject/private/
+Python/models/
+Python/evaluation_report.txt

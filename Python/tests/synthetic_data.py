@@ -21,7 +21,7 @@ RANK_COLS = [
 ]
 
 
-def make_season(season, start, n_rounds=8, players_per_team=5, seed=0):
+def make_season(season, start, n_rounds=30, players_per_team=5, seed=0):
     rng = np.random.default_rng(seed)
     rows = []
     date = pd.Timestamp(start)

@@ -1,7 +1,6 @@
 import pandas as pd
-import pytest
-
-from nba_pipeline.features import build_features
+from nba_pipeline.features import (
+    FEATURE_COLUMNS, build_features, current_player_form, current_team_form)
 
 PLAYER_FORM_COLS = [
     f"{s}_{w}" for s in ("PTS", "AST", "REB", "MIN", "USG")
@@ -13,6 +12,7 @@ OPP_COLS = [
     "OPP_AST_TOV_RATIO_ALLOWED_10G", "OPP_STL_ALLOWED_10G", "OPP_BLK_ALLOWED_10G",
     "OPP_PACE_10G",
 ]
+TEAM_COLS = ["TEAM_PACE_10G"]
 
 
 def test_filters_unavailable_rows(raw_gamelogs, features):
@@ -68,8 +68,41 @@ def test_player_form_features_use_only_past_games(raw_gamelogs):
     assert _changed_rows(raw_gamelogs, PLAYER_FORM_COLS) == 0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Known leak, fixed in Phase 1: opponent 10-game sums are shifted across "
-    "teams, so a team's first row can see another team's later games."))
 def test_opponent_features_use_only_past_games(raw_gamelogs):
     assert _changed_rows(raw_gamelogs, OPP_COLS) == 0
+
+
+def test_team_pace_uses_only_past_games(raw_gamelogs):
+    assert _changed_rows(raw_gamelogs, TEAM_COLS) == 0
+
+
+def test_no_same_game_columns_are_features():
+    same_game = {"TEAM_EST_POSSESSIONS", "USG_PCT", "TS_PCT", "AST_TOV_RATIO", "MIN",
+                 "PTS", "REB", "AST", "FGA", "FTA", "TOV", "PLUS_MINUS", "WL"}
+    assert not same_game & set(FEATURE_COLUMNS)
+
+
+def test_every_feature_column_is_built(features):
+    assert set(FEATURE_COLUMNS) <= set(features.columns)
+
+
+def test_current_form_includes_latest_game(features):
+    form = current_player_form(features).set_index("PLAYER_ID")
+    for pid, games in features.groupby("PLAYER_ID"):
+        games = games.sort_values("GAME_DATE")
+        latest = games.iloc[-1]
+        stint = games[games["TEAM_ID"] == latest["TEAM_ID"]]
+        season = stint[stint["SEASON_YEAR"] == latest["SEASON_YEAR"]]
+        row = form.loc[pid]
+        assert row["LAST_GAME_DATE"] == latest["GAME_DATE"]
+        assert row["PTS_10G_AVG"] == round(stint["PTS"].tail(10).mean(), 1)
+        assert row["PTS_3G_AVG"] == round(stint["PTS"].tail(3).mean(), 1)
+        assert row["PTS_SEASON_AVG"] == round(season["PTS"].mean(), 1)
+
+
+def test_current_defense_includes_latest_game(features):
+    teams = current_team_form(features).set_index("TEAM_ABBREVIATION")
+    totals = features.groupby(["GAME_ID", "GAME_DATE", "OPPONENT"])["PTS"].sum().reset_index()
+    for team, g in totals.groupby("OPPONENT"):
+        expected = round(g.sort_values("GAME_DATE")["PTS"].tail(10).mean(), 1)
+        assert teams.loc[team, "OPP_PTS_ALLOWED_10G"] == expected
