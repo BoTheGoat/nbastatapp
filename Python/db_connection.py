@@ -1,22 +1,6 @@
-import mysql.connector
-from mysql.connector import Error
-import pandas as pd
-import requests
+"""Kept for compatibility: older scripts import get_connection from here.
 
-
-
-def get_connection():
-    try:
-        conn = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password="",
-            database="prediction_modeldb"
-        )
-        print(conn)
-        return conn
-
-    except Error as e:
-        print("Connection failed:", e)
-        return None
-
+Connection settings now come from environment variables; see
+nba_pipeline/config.py for the names and defaults.
+"""
+from nba_pipeline.db import get_connection  # noqa: F401

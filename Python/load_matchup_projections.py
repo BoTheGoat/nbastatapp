@@ -1,107 +1,33 @@
-import pandas as pd
-import mysql.connector
+"""Load the model's projection CSV into matchup_projections.
 
-# -------------------------------
-# DB CONNECTION
-# -------------------------------
-conn = mysql.connector.connect(
-    host="localhost",
-    user="root",
-    password="",
-    database="prediction_modeldb"
-)
-
-cursor = conn.cursor()
-
-# -------------------------------
-# LOAD CSV (CHANGE FILE NAME)
-# -------------------------------
-df = pd.read_csv("all_matchups_projections.csv")
-
-# -------------------------------
-# CLEAN COLUMN NAMES
-# -------------------------------
-df.columns = df.columns.str.strip().str.lower()
-
-df = df.rename(columns={
-    "player_n": "player_name",
-    "team_ab": "team_abbreviation",
-    "opponen": "opponent",
-    "proj_pts": "pred_points",
-    "proj_reb": "pred_rebounds",
-    "proj_ast": "pred_assists"
-})
-
-# -------------------------------
-# CLEAN DATA
-# -------------------------------
-df["player_name"] = df["player_name"].str.strip()
-df["team_abbreviation"] = df["team_abbreviation"].str.strip()
-df["opponent"] = df["opponent"].str.strip()
-
-df["pred_points"] = pd.to_numeric(df["pred_points"], errors="coerce")
-df["pred_rebounds"] = pd.to_numeric(df["pred_rebounds"], errors="coerce")
-df["pred_assists"] = pd.to_numeric(df["pred_assists"], errors="coerce")
-
-df = df.dropna(subset=[
-    "player_name",
-    "team_abbreviation",
-    "opponent",
-    "pred_points",
-    "pred_rebounds",
-    "pred_assists"
-])
-
-# -------------------------------
-# CALCULATE PRA
-# -------------------------------
-df["pred_pra"] = (
-    df["pred_points"] +
-    df["pred_rebounds"] +
-    df["pred_assists"]
-)
-
-print("Rows ready to insert:", len(df))
-
-
-# -------------------------------
-# INSERT QUERY
-# -------------------------------
-insert_query = """
-INSERT INTO matchup_projections (
-    player_name,
-    team_abbreviation,
-    opponent,
-    pred_points,
-    pred_rebounds,
-    pred_assists,
-    pred_pra
-)
-VALUES (%s, %s, %s, %s, %s, %s, %s)
-ON DUPLICATE KEY UPDATE
-    pred_points = VALUES(pred_points),
-    pred_rebounds = VALUES(pred_rebounds),
-    pred_assists = VALUES(pred_assists),
-    pred_pra = VALUES(pred_pra);
+Usage: python load_matchup_projections.py [path/to/all_matchups_projections.csv]
+Defaults to all_matchups_projections.csv in NBA_OUTPUT_DIR (or this folder).
 """
+import logging
+import sys
 
-# -------------------------------
-# INSERT LOOP
-# -------------------------------
-for _, row in df.iterrows():
-    cursor.execute(insert_query, (
-        row["player_name"],
-        row["team_abbreviation"],
-        row["opponent"],
-        round(row["pred_points"], 2),
-        round(row["pred_rebounds"], 2),
-        round(row["pred_assists"], 2),
-        round(row["pred_pra"], 2)
-    ))
+import pandas as pd
 
-conn.commit()
+from nba_pipeline.config import output_path
+from nba_pipeline.db import get_connection
+from nba_pipeline.loaders import load_projections
 
-print( Teammate projections inserted successfully)
 
-cursor.close()
-conn.close()
+def main(csv_path=None):
+    csv_path = csv_path or output_path("all_matchups_projections.csv")
+    df = pd.read_csv(csv_path)
+    conn = get_connection()
+    if conn is None:
+        print("Database connection failed.")
+        return False
+    try:
+        n = load_projections(conn, df)
+        print(f"Matchup projections inserted successfully ({n} rows)")
+        return True
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    sys.exit(0 if main(sys.argv[1] if len(sys.argv) > 1 else None) else 1)

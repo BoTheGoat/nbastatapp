@@ -1,86 +1,35 @@
-from db_connection import get_connection
+"""Fetch regular-season game logs and store them in player_game_logs.
+
+Also fills the players table first, because player_game_logs has a
+foreign key to it.
+"""
+import logging
+import sys
+
 from nba_daily_stats import get_multi_season_gamelogs
-import pandas as pd
+from nba_pipeline.db import get_connection
+from nba_pipeline.loaders import load_game_logs
 
-def clean_value(value):
-    if pd.isna(value):
-        return None
-    return value
+SEASONS = ['2025-26']
 
-def load_data():
-    seasons = ['2025-26']
+
+def load_data(seasons=SEASONS):
     df = get_multi_season_gamelogs(seasons)
-
     if df is None:
         print("No data fetched.")
-        return
-
-    df["GAME_DATE"] = pd.to_datetime(df["GAME_DATE"]).dt.date
-
+        return False
     conn = get_connection()
     if conn is None:
         print("Database connection failed.")
-        return
+        return False
+    try:
+        n = load_game_logs(conn, df)
+        print(f"Data inserted successfully! ({n} rows)")
+        return True
+    finally:
+        conn.close()
 
-    cursor = conn.cursor()
-
-    insert_query = """
-    INSERT INTO player_game_logs (
-        player_id, player_name, team_id, team_abbreviation, game_id,
-        game_date, matchup, wl, min, pts, reb, ast, stl, blk, tov,
-        fgm, fga, fg3m, fg3a, ftm, fta, oreb, dreb, pf, plus_minus, season_queried
-    ) VALUES (
-        %s, %s, %s, %s, %s,
-        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
-    )
-    ON DUPLICATE KEY UPDATE
-        pts = VALUES(pts),
-        reb = VALUES(reb),
-        ast = VALUES(ast),
-        stl = VALUES(stl),
-        blk = VALUES(blk),
-        tov = VALUES(tov),
-        plus_minus = VALUES(plus_minus)
-    """
-
-    for index, row in df.iterrows():
-        values = (
-            clean_value(row["PLAYER_ID"]),
-            clean_value(row["PLAYER_NAME"]),
-            clean_value(row["TEAM_ID"]),
-            clean_value(row["TEAM_ABBREVIATION"]),
-            clean_value(row["GAME_ID"]),
-            clean_value(row["GAME_DATE"]),
-            clean_value(row["MATCHUP"]),
-            clean_value(row["WL"]),
-            clean_value(row["MIN"]),
-            clean_value(row["PTS"]),
-            clean_value(row["REB"]),
-            clean_value(row["AST"]),
-            clean_value(row["STL"]),
-            clean_value(row["BLK"]),
-            clean_value(row["TOV"]),
-            clean_value(row["FGM"]),
-            clean_value(row["FGA"]),
-            clean_value(row["FG3M"]),
-            clean_value(row["FG3A"]),
-            clean_value(row["FTM"]),
-            clean_value(row["FTA"]),
-            clean_value(row["OREB"]),
-            clean_value(row["DREB"]),
-            clean_value(row["PF"]),
-            clean_value(row["PLUS_MINUS"]),
-            clean_value(row["SEASON_QUERIED"])
-        )
-
-        cursor.execute(insert_query, values)
-
-    conn.commit()
-    print("Data inserted successfully!")
-
-    cursor.close()
-    conn.close()
 
 if __name__ == "__main__":
-    load_data()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    sys.exit(0 if load_data() else 1)

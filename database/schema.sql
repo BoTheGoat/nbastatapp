@@ -95,5 +95,10 @@ CREATE TABLE matchup_projections (
     pred_rebounds DECIMAL(5,2),
     pred_assists DECIMAL(5,2),
     pred_pra DECIMAL(6,2),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    -- Lets the loader's ON DUPLICATE KEY UPDATE replace a re-loaded
+    -- projection instead of adding a duplicate row.
+    CONSTRAINT uq_matchup_projection
+        UNIQUE (player_name, team_abbreviation, opponent)
 );
