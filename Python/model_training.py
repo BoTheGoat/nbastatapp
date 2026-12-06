@@ -12,6 +12,12 @@ Outputs (in NBA_OUTPUT_DIR, default this folder):
 Usage: python model_training.py [--no-charts] [--no-eval] [--from-csv]
   --from-csv  reuse nba_master_gamelogs.csv instead of downloading again
 """
+import os as _os
+import sys as _sys
+# Let `nba_pipeline` (the folder next to this file) be found from any
+# working directory or IDE.
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import logging
 import sys
 

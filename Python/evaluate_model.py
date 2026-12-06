@@ -3,6 +3,12 @@ without downloading anything or training a new production model.
 
 Usage: python evaluate_model.py [--step-days 7] [--test-start 2025-11-20]
 """
+import os as _os
+import sys as _sys
+# Let `nba_pipeline` (the folder next to this file) be found from any
+# working directory or IDE.
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import argparse
 import logging
 

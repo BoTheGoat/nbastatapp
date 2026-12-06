@@ -4,6 +4,12 @@ model run and every projection in model_runs / projection_history.
 Usage: python load_matchup_projections.py [path/to/all_matchups_projections.csv]
 Defaults to all_matchups_projections.csv in NBA_OUTPUT_DIR (or this folder).
 """
+import os as _os
+import sys as _sys
+# Let `nba_pipeline` (the folder next to this file) be found from any
+# working directory or IDE.
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import logging
 import os
 import sys

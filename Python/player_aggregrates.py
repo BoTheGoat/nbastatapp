@@ -1,5 +1,11 @@
 """Compute last-5/last-10 averages from player_game_logs and store them in
 player_aggregates (one current row per player)."""
+import os as _os
+import sys as _sys
+# Let `nba_pipeline` (the folder next to this file) be found from any
+# working directory or IDE.
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import logging
 import sys
 

@@ -3,6 +3,12 @@
 Also fills the players table first, because player_game_logs has a
 foreign key to it.
 """
+import os as _os
+import sys as _sys
+# Let `nba_pipeline` (the folder next to this file) be found from any
+# working directory or IDE.
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import logging
 import sys
 
