@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+# Pipeline outputs (regenerate with model_training.py)
+Python/output/
+Python/*.csv
+Python/*.png
+Python/*.html
+# NetBeans / Ant build output
+java/build/
+java/dist/
+java/nbproject/private/
+Python/models/
+Python/evaluation_report.txt
