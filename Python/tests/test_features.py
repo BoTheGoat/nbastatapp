@@ -106,3 +106,17 @@ def test_current_defense_includes_latest_game(features):
     for team, g in totals.groupby("OPPONENT"):
         expected = round(g.sort_values("GAME_DATE")["PTS"].tail(10).mean(), 1)
         assert teams.loc[team, "OPP_PTS_ALLOWED_10G"] == expected
+
+
+def test_season_type_sets_playoffs_and_drops_preseason(raw_gamelogs):
+    raw = raw_gamelogs.copy()
+    raw["SEASON_TYPE"] = "Regular Season"
+    last = raw["GAME_DATE"].max()
+    first = raw["GAME_DATE"].min()
+    raw.loc[raw["GAME_DATE"] == last, "SEASON_TYPE"] = "Playoffs"
+    raw.loc[raw["GAME_DATE"] == first, "SEASON_TYPE"] = "Pre Season"
+    f = build_features(raw)
+    assert "SEASON_TYPE" not in f.columns
+    assert (f.loc[f["GAME_DATE"] == pd.Timestamp(last), "IS_PLAYOFF"] == 1).all()
+    assert (f.loc[f["GAME_DATE"] != pd.Timestamp(last), "IS_PLAYOFF"] == 0).all()
+    assert not (f["GAME_DATE"] == pd.Timestamp(first)).any()

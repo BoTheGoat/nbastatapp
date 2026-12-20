@@ -48,63 +48,70 @@ FROM (
 
 ```
 Python/
+  run_pipeline.py      THE ONE TO RUN: fetch -> features -> evaluate -> train -> CSV -> MySQL
+  model_training.py    same, but stops at the CSVs (no database)
+  load_matchup_projections.py   load an existing projections CSV into MySQL
+  evaluate_model.py    re-run the walk-forward evaluation on saved features
   nba_pipeline/        shared code
-    config.py          settings from environment variables
-    db.py              MySQL connection and batched writes
-    ingest.py          nba_api game log fetching (one copy, used by all scripts)
+    config.py          settings from .env / environment variables, current season
+    ingest.py          nba_api fetching with retries; saves raw game logs
     features.py        feature engineering
-    charts.py          exploratory charts
+    charts.py          exploratory charts (optional)
     model.py           scaled LassoCV pipelines, one per stat
     evaluate.py        walk-forward evaluation vs season and 10-game baselines
     model_store.py     saves each trained model with a version
     projections.py     player vs opponent projections from current form
     loaders.py         loads players, game logs, aggregates, projections
-  model_training.py    fetch -> features -> charts -> evaluate -> train -> projections CSV
-  evaluate_model.py    re-run the walk-forward evaluation on saved features
-  load_matchup_projections.py   projections CSV -> matchup_projections
-  load_game_logs.py    fetch -> players + player_game_logs
-  player_aggregrates.py  player_game_logs -> player_aggregates
-  nba_daily_stats.py   preview regular-season game logs
+    db.py              MySQL connection, batched writes, schema check
+    pipeline.py        the steps above, shared by the scripts
+  output/              everything the scripts write (not in git)
   tests/               pytest suite (offline, synthetic data)
 database/
   schema.sql           creates prediction_modeldb (drops it first!)
   migrate_001_unique_projections.sql  upgrade for databases made with the original schema
   migrate_002_model_runs.sql          Phase 1 upgrade: model_runs, projection_history
-java/                  Tomcat/JSP dashboard (NetBeans project)
+java/                  Tomcat/JSP dashboard (NetBeans project; frozen, see docs/cleanup-changes.md)
 ```
 
 ## Setup
 
-1. Python 3.11+ and MySQL 8 (or MariaDB 10.6+).
-2. `cd Python && pip install -r requirements.txt`
-3. Database settings come from environment variables (see `.env.example`).
-   Without them the scripts use the old defaults: `root`, empty password,
-   `localhost:3306`, database `prediction_modeldb`.
+1. **Python 3.12 or newer** (3.14 works) and MySQL 8 (or MariaDB 10.6+).
+2. `cd Python` then `pip install -r requirements.txt`
+3. Copy `.env.example` to `.env` in the repository folder and fill in your
+   database user and password. The scripts read it themselves, on Windows too.
+   Without it they use `root` with an empty password on `localhost:3306`.
 4. Create the database: `mysql -u root -p < database/schema.sql`
    (this deletes an existing `prediction_modeldb`). If you already have data,
    run the `database/migrate_*.sql` files you have not run yet, in order, instead.
+   The pipeline checks this before loading and tells you which file is missing.
 
 ## Running the pipeline
 
-From the `Python/` folder, in order:
-
 ```
-python model_training.py            # --no-charts, --no-eval, --from-csv (reuse downloaded data)
-python load_matchup_projections.py
-python load_game_logs.py            # optional: fills Last 5 columns
-python player_aggregrates.py        # optional: needs load_game_logs first
+python Python/run_pipeline.py
 ```
 
-`model_training.py` writes `evaluation_report.txt`: walk-forward accuracy
-(train only on games before each week, predict that week) for the model and
-for two baselines, the season average and the 10-game average. Each run's
-model is saved in `models/` with a version, and `load_matchup_projections.py`
-records it in `model_runs` and `projection_history`.
+It works from any folder, including an IDE's Run button. Options:
+`--no-eval` (much faster), `--no-db` (stop at the CSVs), `--from-cache`
+(don't download again), `--charts`, `--seasons 2025-26,2026-27`.
+
+- Seasons default to last season and the current one, worked out from
+  today's date. Regular Season, Play-In and Playoff games are fetched
+  separately, so preseason games never get in.
+- Raw game logs are saved in `Python/output/raw/`. Finished seasons are read
+  from there; only the current season is downloaded again. Requests are
+  retried 3 times with a 60-second timeout.
+- Only players who played in the last 30 days of the data are projected
+  (`NBA_ACTIVE_DAYS`).
+- Each run writes `evaluation_report.txt` (walk-forward accuracy against the
+  season and 10-game averages), saves the model in `output/models/` with a
+  version, and records it in `model_runs` and `projection_history`.
 
 `nba_api` calls stats.nba.com, which often refuses requests from cloud
-servers, so run the fetch steps from your own computer.
+servers, so run it from your own computer.
 
-Then run the `java/` project in NetBeans on Tomcat and open
+The `java/` dashboard still reads `matchup_projections` from the same
+database: run it in NetBeans on Tomcat and open
 `http://localhost:8080/senior_project/nba_dfs_dashboard`.
 
 ## Tests
@@ -112,7 +119,7 @@ Then run the `java/` project in NetBeans on Tomcat and open
 ```
 cd Python
 python -m pytest                      # offline, uses synthetic data
-NBA_RUN_DB_TESTS=1 python -m pytest   # also runs the MySQL test (uses prediction_modeldb_test)
+NBA_RUN_DB_TESTS=1 python -m pytest   # also runs the MySQL tests (uses prediction_modeldb_test)
 ```
 
 The tests use made-up data shaped like nba_api output. It is not real NBA data.

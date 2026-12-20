@@ -58,3 +58,14 @@ def test_summary_compares_methods_on_same_rows(features):
     head = evaluate.headline(summary)
     assert set(head) == {"PTS", "REB", "AST"}
     assert "beats" in evaluate.report_text(summary)
+
+
+def test_inactive_players_are_not_projected(features):
+    from nba_pipeline.features import current_player_form
+    from nba_pipeline.projections import active_players
+    players = current_player_form(features)
+    latest = features["GAME_DATE"].max()
+    players.loc[players.index[0], "LAST_GAME_DATE"] = latest - pd.Timedelta(days=60)
+    kept = active_players(players, latest, days=30)
+    assert len(kept) == len(players) - 1
+    assert players.iloc[0]["PLAYER_ID"] not in set(kept["PLAYER_ID"])

@@ -1,4 +1,5 @@
-# Versions this code was tested with (2026-12-06). Install with:
+# Versions this code was tested with (2026-12-20). Needs Python 3.12 or newer
+# (numpy 2.5 does not install on 3.11). Install with:
 #   pip install -r requirements.txt
 pandas==3.0.5
 numpy==2.5.3
@@ -11,3 +12,4 @@ nba_api==1.12.0
 mysql-connector-python==26.10.0
 pytest==9.1.1
 joblib==1.6.0
+python-dotenv==1.2.4

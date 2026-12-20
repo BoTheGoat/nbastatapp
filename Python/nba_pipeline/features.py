@@ -15,9 +15,14 @@ Phase 1 changes (from the original model_training.py logic):
   see another team's later games.
 - Opponent shooting ratios stay empty (NaN) when there is no history,
   instead of 0, so the model's imputer fills them.
+
+Cleanup: preseason and playoff games are told apart by SEASON_TYPE (set
+when fetching) instead of dates hardcoded for two seasons.
 """
 import numpy as np
 import pandas as pd
+
+from .ingest import PLAYOFF_TYPES, SEASON_TYPES
 
 WINDOW_10 = 10
 WINDOW_3 = 3
@@ -139,18 +144,27 @@ def build_features(combined_gamelogs_df):
     combined_gamelogs_df = combined_gamelogs_df[combined_gamelogs_df['AVAILABLE_FLAG'] == 1]
     combined_gamelogs_df['GAME_DATE'] = pd.to_datetime(combined_gamelogs_df['GAME_DATE'])
 
-    # Drop Preseason
-    drop_24_25 = (combined_gamelogs_df['SEASON_YEAR'] == '2024-25') & (combined_gamelogs_df['GAME_DATE'] < '2024-10-22')
-    drop_25_26 = (combined_gamelogs_df['SEASON_YEAR'] == '2025-26') & (combined_gamelogs_df['GAME_DATE'] < '2025-10-21')
-    combined_gamelogs_df = combined_gamelogs_df[~(drop_24_25 | drop_25_26)]
+    if 'SEASON_TYPE' in combined_gamelogs_df.columns:
+        # Fetched by ingest.fetch_season: every row says what kind of game it is.
+        kept = combined_gamelogs_df['SEASON_TYPE'].isin(SEASON_TYPES)
+        combined_gamelogs_df = combined_gamelogs_df[kept].copy()
+        combined_gamelogs_df['IS_PLAYOFF'] = combined_gamelogs_df['SEASON_TYPE'].isin(PLAYOFF_TYPES).astype(int)
+        combined_gamelogs_df = combined_gamelogs_df.drop(columns=['SEASON_TYPE'])
+    else:
+        # Older raw files without SEASON_TYPE: fall back to the original
+        # date cut-offs, which only know 2024-25 and 2025-26.
+        drop_24_25 = (combined_gamelogs_df['SEASON_YEAR'] == '2024-25') & (combined_gamelogs_df['GAME_DATE'] < '2024-10-22')
+        drop_25_26 = (combined_gamelogs_df['SEASON_YEAR'] == '2025-26') & (combined_gamelogs_df['GAME_DATE'] < '2025-10-21')
+        combined_gamelogs_df = combined_gamelogs_df[~(drop_24_25 | drop_25_26)]
+        playoff_24_25 = (combined_gamelogs_df['SEASON_YEAR'] == '2024-25') & (combined_gamelogs_df['GAME_DATE'] >= '2025-04-15')
+        playoff_25_26 = (combined_gamelogs_df['SEASON_YEAR'] == '2025-26') & (combined_gamelogs_df['GAME_DATE'] >= '2026-04-14')
+        combined_gamelogs_df = combined_gamelogs_df.copy()
+        combined_gamelogs_df['IS_PLAYOFF'] = (playoff_24_25 | playoff_25_26).astype(int)
 
     # Drop All-Star Games
     combined_gamelogs_df = combined_gamelogs_df[combined_gamelogs_df['TEAM_ABBREVIATION'].notna()]
 
     # 2. Simple Indicators
-    playoff_24_25 = (combined_gamelogs_df['SEASON_YEAR'] == '2024-25') & (combined_gamelogs_df['GAME_DATE'] >= '2025-04-15')
-    playoff_25_26 = (combined_gamelogs_df['SEASON_YEAR'] == '2025-26') & (combined_gamelogs_df['GAME_DATE'] >= '2026-04-14')
-    combined_gamelogs_df['IS_PLAYOFF'] = (playoff_24_25 | playoff_25_26).astype(int)
     combined_gamelogs_df['IS_HOME'] = combined_gamelogs_df['MATCHUP'].str.contains('vs.').astype(int)
     combined_gamelogs_df['OPPONENT'] = combined_gamelogs_df['MATCHUP'].str[-3:]
 
@@ -186,7 +200,7 @@ def build_features(combined_gamelogs_df):
         'FG3_PCT_RANK', 'FTM_RANK', 'FTA_RANK', 'FT_PCT_RANK', 'OREB_RANK', 'DREB_RANK', 'REB_RANK',
         'AST_RANK', 'TOV_RANK', 'STL_RANK', 'BLK_RANK', 'BLKA_RANK', 'PF_RANK', 'PFD_RANK', 'PTS_RANK',
         'PLUS_MINUS_RANK', 'NBA_FANTASY_PTS_RANK', 'DD2_RANK', 'TD3_RANK', 'WNBA_FANTASY_PTS_RANK',
-        'MIN_SEC', 'TEAM_COUNT', 'AVAILABLE_FLAG'
+        'MIN_SEC', 'TEAM_COUNT', 'AVAILABLE_FLAG', 'SEASON_QUERIED'
     ]
     existing_cols = [col for col in columns_to_drop if col in combined_gamelogs_df.columns]
     combined_gamelogs_df = combined_gamelogs_df.drop(columns=existing_cols)

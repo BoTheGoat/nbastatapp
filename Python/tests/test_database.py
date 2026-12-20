@@ -80,3 +80,26 @@ def test_unversioned_csv_still_loads(conn):
                         "PROJ_PTS": [20.0], "PROJ_REB": [5.0], "PROJ_AST": [4.0]})
     assert load_projections(conn, csv) == 1
     assert _count(conn, "projection_history") == 0
+
+
+def test_schema_check_names_the_missing_migration(conn):
+    from nba_pipeline.db import SchemaError, check_schema
+    check_schema(conn)  # fresh schema.sql passes
+    cur = conn.cursor()
+    cur.execute("ALTER TABLE matchup_projections DROP COLUMN model_version")
+    cur.close()
+    with pytest.raises(SchemaError, match="migrate_002"):
+        check_schema(conn)
+
+
+def test_run_pipeline_end_to_end(conn, fake_nba_api, tmp_path, monkeypatch):
+    import run_pipeline
+    monkeypatch.setenv("NBA_OUTPUT_DIR", str(tmp_path))
+    assert run_pipeline.main(["--no-eval"])
+    proj = pd.read_csv(tmp_path / "all_matchups_projections.csv")
+    assert _count(conn, "matchup_projections") == len(proj)
+    assert _count(conn, "player_aggregates") > 0
+    assert _count(conn, "projection_history") == len(proj)
+    calls = len(fake_nba_api)
+    assert run_pipeline.main(["--no-eval", "--from-cache"])  # second run: nothing downloaded
+    assert len(fake_nba_api) == calls

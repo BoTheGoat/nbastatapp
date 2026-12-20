@@ -31,15 +31,20 @@ def fake_nba_api(monkeypatch):
     calls = []
 
     class Fake:
-        def __init__(self, season_nullable=None, **kwargs):
+        """Synthetic seasons are all regular-season games, so Play-In and
+        Playoff requests return no rows, like a season still in progress."""
+        def __init__(self, season_nullable=None, timeout=None, **kwargs):
             calls.append((season_nullable, kwargs))
             if season_nullable not in data:
                 raise ConnectionError("no data")
             self.df = data[season_nullable].copy()
+            if kwargs.get("season_type_nullable") not in (None, "Regular Season"):
+                self.df = self.df.iloc[0:0]
 
         def get_data_frames(self):
             return [self.df]
 
     monkeypatch.setattr(playergamelogs, "PlayerGameLogs", Fake)
     monkeypatch.setenv("NBA_API_PAUSE", "0")
+    monkeypatch.setenv("NBA_SEASONS", "2024-25,2025-26")
     return calls

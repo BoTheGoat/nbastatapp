@@ -69,7 +69,7 @@ def make_charts(df, out_dir="."):
 
     # --- 4: Plus/Minus by Rest Diff ---
     plt.figure(figsize=(10, 6))
-    sns.boxplot(data=df, x='REST_DIFF', y='PLUS_MINUS', palette='coolwarm')
+    sns.boxplot(data=df, x='REST_DIFF', y='PLUS_MINUS', hue='REST_DIFF', palette='coolwarm', legend=False)
     plt.title('Plus/Minus by Rest Differential')
     plt.xlabel('Rest Differential (Player Rest - Opponent Rest in Days)')
     plt.ylabel('Player Plus/Minus')
@@ -119,7 +119,8 @@ def make_charts(df, out_dir="."):
     df_rotation = df_playoff[df_playoff['MIN'] > 10]
 
     sns.violinplot(data=df_rotation.dropna(subset=['SEASON_TYPE', 'MIN']), 
-                   x='SEASON_TYPE', y='MIN', palette=['#3498db', '#e74c3c'], inner='quartile')
+                   x='SEASON_TYPE', y='MIN', hue='SEASON_TYPE', palette={'Regular Season': '#3498db', 'Playoffs': '#e74c3c'},
+                   inner='quartile', legend=False)
     plt.title('Minutes Distribution: Regular Season vs Playoffs (Rotation Players)')
     plt.ylabel('Minutes Played')
     plt.xlabel('')
